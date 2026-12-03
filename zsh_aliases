@@ -25,6 +25,7 @@ alias bat="bat --paging=never "
 alias lock="xscreensaver-command -lock"
 alias telnet="rlwrap telnet "
 alias cx='python3 "$HOME/sysscripts/cx.py"'
+alias sunshine='systemctl --user start app-dev.lizardbyte.app.Sunshine.service'
 
 # Git aliases
 alias gtc="git log -- "
