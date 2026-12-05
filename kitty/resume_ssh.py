@@ -151,5 +151,5 @@ def reconnect_login(login, remote_cwd=""):
 
 
 if __name__ == "__main__":
-    args = ssh_args("resume-" + uuid4().hex)
+    args = ssh_args("resume-" + uuid4().hex, cwd="/home/donal/unnamed/unnamed_strat_game")
     os.execvp(args[0], args)

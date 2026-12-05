@@ -10,7 +10,6 @@ import re
 from runpy import run_path
 import socket
 
-from desktop import ssh_destination
 from kittens.tui.handler import result_handler
 from kitty.fast_data_types import current_focused_os_window_id, request_attention
 from kitty.utils import platform_window_id
@@ -27,7 +26,7 @@ def terminal_processes(window, commands):
     ]
 
 
-def inventory(boss, hosts):
+def inventory(boss, hosts, ssh_destination):
     panes = []
     for window in boss.all_windows:
         if window.destroyed:
@@ -107,7 +106,9 @@ def handle_result(args, result, target_window_id, boss):
     try:
         if args[2] == "inventory":
             hosts = json.loads(args[3]) if len(args) > 3 else ()
-            response = inventory(boss, hosts)
+            # Load the helper from disk so running Kitty instances pick up changes.
+            desktop = run_path(str(Path(args[0]).with_name("desktop.py")))
+            response = inventory(boss, hosts, desktop["ssh_destination"])
         elif args[2] == "resume_snapshot":
             snapshot = run_path(str(Path(args[0]).with_name("resume_snapshot.py")))["snapshot"]
             response = snapshot(boss, json.loads(args[3]) if len(args) > 3 else {})

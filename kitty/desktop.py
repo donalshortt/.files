@@ -36,8 +36,12 @@ def ssh_destination(command):
     # Accept SSH options that preserve the destination configured for the
     # alias. An alternate user, port, or configuration needs its own alias.
     try:
-        _, arguments = getopt.getopt(command[1:], "46AaCc:D:e:i:J:kKL:m:qR:tTXxY")
+        options, arguments = getopt.getopt(command[1:], "46AaCc:D:e:i:J:kKL:m:o:qR:tTXxY")
     except getopt.GetoptError:
+        return None
+    # tt disables forwarding and multiplexing for each new Screen tab.
+    allowed_settings = {"ClearAllForwardings=yes", "ControlMaster=no", "ControlPath=none"}
+    if any(flag == "-o" and value not in allowed_settings for flag, value in options):
         return None
     return arguments[0] if arguments else None
 
