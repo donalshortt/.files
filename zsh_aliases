@@ -139,9 +139,34 @@ gwtrm() {
 }
 
 wta() {
-	git pull &&
-	git worktree add -b "$1" "../unnamed_$1" HEAD &&
-	cd "../unnamed_$1"
+    emulate -L zsh
+    if (( $# != 1 )); then
+        print -u2 -- 'Usage: wta <branch>'
+        return 1
+    fi
+
+    local branch worktree remote_branch
+    branch=$(git check-ref-format --branch "$1") || return
+    worktree="../unnamed_$branch"
+    remote_branch="refs/remotes/origin/$branch"
+
+    if git show-ref --verify --quiet "refs/heads/$branch"; then
+        git worktree add -- "$worktree" "$branch" && cd -- "$worktree"
+        return
+    fi
+
+    if git remote get-url origin >/dev/null 2>&1; then
+        git fetch origin || return
+    fi
+    if git show-ref --verify --quiet "$remote_branch"; then
+        git worktree add --track -b "$branch" -- "$worktree" "$remote_branch" || return
+    else
+        if git rev-parse --verify --quiet '@{upstream}' >/dev/null 2>&1; then
+            git pull || return
+        fi
+        git worktree add -b "$branch" -- "$worktree" HEAD || return
+    fi
+    cd -- "$worktree"
 }
 
 # Remove the current linked worktree and return to the main checkout.
