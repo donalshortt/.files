@@ -7,7 +7,8 @@ configured, each machine has its own count, for example
 
 Click the counter, or press **Super+X**, to open the [agent picker](../rofi/README.md).
 
-- Working: a top-level session running a turn, including tool execution.
+- Working: a top-level session running a turn or a live tool command, including
+  background commands that continue after a turn finishes.
 - Waiting: an idle session ready for the next prompt, a session paused for input
   or approval, or a session reporting a system error that needs attention.
 - Internal subagents, archived sessions, and unloaded history are excluded.

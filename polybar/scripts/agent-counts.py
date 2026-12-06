@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import socket
 import subprocess
@@ -21,6 +22,13 @@ SSH_PROXY = (
     f'sock="${{CODEX_HOME:-$HOME/.codex}}/{CONTROL_SOCKET}"; '
     'test -S "$sock" && exec codex app-server proxy --sock "$sock"'
 )
+SSH_OPTIONS = [
+    "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2",
+    "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes",
+    "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "PermitLocalCommand=no",
+    "-o", "ControlPath=none", "-o", "RemoteCommand=none", "--",
+]
+REMOTE_PROBE = Path(__file__).resolve().parents[2] / "kitty/resume_remote_probe.py"
 
 
 def excluded_thread(thread):
@@ -39,6 +47,8 @@ def classify_thread(thread):
         return None
     status = thread.get("status") or {}
     kind = status.get("type")
+    if thread.get("backgroundWork"):
+        return "working"
     if kind == "active":
         return "waiting" if WAITING_FLAGS.intersection(status.get("activeFlags") or []) else "working"
     if kind in {"idle", "systemError"}:
@@ -149,7 +159,13 @@ class Client:
                     self.excluded_ids.add(thread_id)
             else:
                 roots.append(thread)
-        return roots
+        return self.with_background_work(roots)
+
+    def with_background_work(self, threads):
+        if not hasattr(self, "process_probe"):
+            self.process_probe = runpy.run_path(str(REMOTE_PROBE))
+        background = self.process_probe["background_threads"](self.process_probe["processes"]())
+        return mark_background_work(threads, background)
 
     def counts(self):
         return count_threads(self.threads())
@@ -169,17 +185,34 @@ class SSHClient(Client):
             with peer:
                 transport.settimeout(self.timeout)
                 self.process = subprocess.Popen(
-                    ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=2",
-                     "-o", "StrictHostKeyChecking=yes", "-o", "ClearAllForwardings=yes",
-                     "-o", "ForwardAgent=no", "-o", "ForwardX11=no", "-o", "PermitLocalCommand=no",
-                     "-o", "ControlPath=none", "-o", "RemoteCommand=none",
-                     "--", self.host, SSH_PROXY],
+                    [*SSH_OPTIONS, self.host, SSH_PROXY],
                     stdin=peer, stdout=peer, stderr=subprocess.DEVNULL,
                 )
         except BaseException:
             transport.close()
             raise
         return transport
+
+    def with_background_work(self, roots):
+        threads = {thread["id"]: thread for thread in roots}
+        try:
+            result = subprocess.run(
+                [*SSH_OPTIONS, self.host, "python3 -B - --agent-status"],
+                input=REMOTE_PROBE.read_text(), capture_output=True, text=True,
+                check=True, timeout=self.timeout,
+            )
+            probe = json.loads(result.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return list(threads.values())
+        for thread in probe["embedded"]:
+            if thread["id"] not in self.excluded_ids:
+                threads.setdefault(thread["id"], thread)
+        return mark_background_work(threads.values(), set(probe["background"]))
+
+
+def mark_background_work(threads, background):
+    return [dict(thread, backgroundWork=True) if thread["id"] in background else thread
+            for thread in threads]
 
     def close(self):
         try:

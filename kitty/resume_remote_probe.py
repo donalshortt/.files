@@ -106,6 +106,77 @@ def root_rollout(path):
     return None
 
 
+def rollout_status(path):
+    with path.open("rb") as rollout:
+        end = rollout.seek(0, os.SEEK_END)
+        # A long turn can place its start well before the last block of output.
+        while end:
+            start = max(0, end - (1 << 20))
+            rollout.seek(start)
+            if start:
+                # Leave the first, possibly partial line for the preceding block.
+                rollout.readline()
+            next_end = rollout.tell()
+            for line in reversed(rollout.read(max(0, end - next_end)).splitlines()):
+                try:
+                    event = json.loads(line)
+                    if event.get("type") != "event_msg":
+                        continue
+                    kind = event["payload"]["type"]
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if kind in ("task_started", "turn_started"):
+                    return "active"
+                if kind in ("task_complete", "turn_completed", "turn_aborted"):
+                    return "idle"
+            end = next_end if next_end < end else start
+    return None
+
+
+def foreground_agent_status(owned):
+    for process in owned.values():
+        if process.name != "codex" or not process.tty or process.group != process.foreground:
+            continue
+        cwd = process.cwd()
+        if not cwd:
+            continue
+        roots = {}
+        try:
+            for descriptor in (process.path / "fd").iterdir():
+                try:
+                    target = descriptor.readlink()
+                    if not (target.name.startswith("rollout-") and target.suffix == ".jsonl" and descriptor.is_file()):
+                        continue
+                    root = root_rollout(descriptor)
+                    if root and root[1] == cwd:
+                        roots[root[0]] = descriptor
+                except OSError:
+                    continue
+            if len(roots) == 1:
+                thread, descriptor = roots.popitem()
+                if status := rollout_status(descriptor):
+                    yield {"id": thread, "cwd": cwd, "status": {"type": status}}
+        except OSError:
+            continue
+
+
+def background_threads(owned):
+    threads = set()
+    for process in owned.values():
+        try:
+            entries = (process.path / "environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if not any(entry.startswith(b"CODEX_TOOL_CALL_ID=") and entry != b"CODEX_TOOL_CALL_ID=" for entry in entries):
+            continue
+        for entry in entries:
+            if entry.startswith(b"CODEX_THREAD_ID="):
+                thread = os.fsdecode(entry.partition(b"=")[2])
+                if UUID.fullmatch(thread):
+                    threads.add(thread)
+    return threads
+
+
 def source_labels(source):
     if isinstance(source, dict):
         return {key.casefold() for key in source}
@@ -226,6 +297,7 @@ def checkpoint(servers, owned):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--agent-status", action="store_true", help="read foreground Codex turn status")
     parser.add_argument("--list", action="store_true", help="check session existence only")
     parser.add_argument("sessions", nargs="*")
     args = parser.parse_args()
@@ -233,6 +305,12 @@ def main():
     if not all(re.fullmatch(SESSION, session) for session in requested):
         parser.error("invalid managed Screen session name")
     owned = processes()
+    if args.agent_status:
+        print(json.dumps({
+            "embedded": list(foreground_agent_status(owned)),
+            "background": sorted(background_threads(owned)),
+        }))
+        return
     servers = screen_servers(requested, owned)
     screens = dict.fromkeys(servers, {}) if args.list else dict(checkpoint(servers, owned))
     print(json.dumps({"boot_id": (PROC / "sys/kernel/random/boot_id").read_text().strip(), "screens": screens}))
