@@ -10,7 +10,9 @@ if [[ -r "$ZSH/custom/plugins/zsh-autocomplete/zsh-autocomplete.plugin.zsh" ]]; 
 elif [[ -r /usr/share/zsh/plugins/zsh-autocomplete/zsh-autocomplete.plugin.zsh ]]; then
   source /usr/share/zsh/plugins/zsh-autocomplete/zsh-autocomplete.plugin.zsh
 fi
-export PATH="$PATH:/home/donal/sysscripts"
+# Drop the old scripts path inherited from shells started before the move.
+path=("${(@)path:#"$HOME/sysscripts"}")
+export PATH="$PATH:$HOME/.files/scripts"
 export PATH="$PATH:/home/donal/.local/share/gem/ruby/3.0.0/bin"
 export PATH="$PATH:/home/donal/.local/bin"
 export PATH="$PATH:/home/donal/.cargo/bin"
