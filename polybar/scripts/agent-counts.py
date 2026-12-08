@@ -193,6 +193,21 @@ class SSHClient(Client):
             raise
         return transport
 
+    def threads(self):
+        from websocket import WebSocketException
+
+        try:
+            return super().threads()
+        except (OSError, WebSocketException):
+            if self.connection is not None:
+                raise
+            # Embedded Codex sessions can run without a managed app server.
+            # An empty process scan cannot establish that the host is idle.
+            self.close()
+            if threads := self.with_background_work([]):
+                return threads
+            raise
+
     def with_background_work(self, roots):
         threads = {thread["id"]: thread for thread in roots}
         try:
@@ -209,11 +224,6 @@ class SSHClient(Client):
                 threads.setdefault(thread["id"], thread)
         return mark_background_work(threads.values(), set(probe["background"]))
 
-
-def mark_background_work(threads, background):
-    return [dict(thread, backgroundWork=True) if thread["id"] in background else thread
-            for thread in threads]
-
     def close(self):
         try:
             super().close()
@@ -226,6 +236,11 @@ def mark_background_work(threads, background):
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait()
+
+
+def mark_background_work(threads, background):
+    return [dict(thread, backgroundWork=True) if thread["id"] in background else thread
+            for thread in threads]
 
 
 def configured_hosts():
