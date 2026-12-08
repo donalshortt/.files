@@ -71,17 +71,18 @@ gwtrm() {
         return
     fi
 
-    local range_pattern='^([0-9]+)-([0-9]+)$'
+    local selector_pattern='^([0-9]+)(-([0-9]+))?$'
     local issue_pattern='_([0-9]+)-'
     local MATCH MBEGIN MEND
     local -a match mbegin mend
 
-    if (( $# != 1 )) || ! [[ $1 =~ $range_pattern ]]; then
+    if (( $# != 1 )) || ! [[ $1 =~ $selector_pattern ]]; then
         git worktree remove "$@"
         return
     fi
 
-    local -i first=$(( 10#${match[1]} )) last=$(( 10#${match[2]} ))
+    local -i first=$(( 10#${match[1]} ))
+    local -i last=$(( 10#${match[3]:-${match[1]}} ))
     if (( first > last )); then
         print -u2 -- 'gwtrm: range must be in ascending order (e.g. 258-262).'
         return 1
@@ -125,7 +126,7 @@ gwtrm() {
     fi
     for worktree in "${worktrees[@]}"; do
         if [[ ${PWD:A}/ == "${worktree:A}/"* ]]; then
-            print -u2 -- 'gwtrm: change out of the selected worktree before removing this range.'
+            print -u2 -- 'gwtrm: change out of the selected worktree before removing the matching worktrees.'
             return 1
         fi
     done
